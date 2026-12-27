@@ -1,0 +1,9 @@
+{
+  "model": "opencode/hy4-flash-free",
+  "confidence_threshold": 0.75,
+  "max_files_per_run": 20,
+  "min_file_age_seconds": 25,
+  "dry_run": false,
+  "notify": true,
+  "ocr": true
+}

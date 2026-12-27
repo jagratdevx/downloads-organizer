@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# macOS
+.DS_Store
+._*
+
+# Logs and temp files
+*.log
+*.tmp
+*.temp
+
+# Decision logs (user-specific)
+decisions.csv
+errors.log
+organizer.log
+
+# Lock files
+.lock
+
+# Test artifacts
+TestFixtures/
+ImageTest/
