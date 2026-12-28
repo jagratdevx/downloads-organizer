@@ -238,7 +238,7 @@ def extract_content(path, cfg):
     return (note + "\n" + text).strip()
 
 
-def ask_opencode(items, categories, cfg):
+def ask_opencode(items, categories, cfg, context=None):
     entries = []
     for i, (path, content) in enumerate(items):
         entries.append(
@@ -250,7 +250,9 @@ def ask_opencode(items, categories, cfg):
         "Return ONLY a JSON array, no prose, no markdown fences.\n\n"
         "Allowed destinations (exact strings):\n"
         + "\n".join(f"- {c}" for c in categories)
-        + "\n\nRules:\n"
+        + "\n\n"
+        + (context + "\n\n" if context else "")
+        + "Rules:\n"
         "- Choose the most specific allowed destination that fits the file's actual content.\n"
         "- For .dmg/.pkg/.app installers, use 'Installers' with confidence 0.99.\n"
         "- If content is unclear, personal/private, or doesn't fit any category confidently, "
@@ -308,43 +310,38 @@ def ask_opencode(items, categories, cfg):
     return {d.get("id"): d for d in data if isinstance(d, dict) and isinstance(d.get("id"), int)}
 
 
-def local_classify(items, categories, cfg):
-    """Offline keyword/extension fallback used when the AI quota is unavailable."""
-    rules = [
-        (0.95, ["dmg", "pkg", "iso", "installer"], "Installers"),
-        (0.95, ["data literacy", "ai_Student_handbook", "ai_teacher_handbook", "artificial intelligence"], "Academics/AI Class XI"),
-        (0.90, ["jee ", "jee main", "jee advanced", "quizrr", "admit card", "gravitation", "hydrocarbon",
-                "organic chemistry", "practical file", "physics advance", "chapter", "workbook",
-                "index page", "vernier"], "Academics/JEE & Exam Prep"),
-        (0.90, ["council", "workshop", "case studies", "worksheet", "digital balance", "tech fest",
-                "rc1", "rc race", "mission digital balance"], "Council & Events"),
-        (0.90, ["hoodie", "mockup", "lanyard", "id card", "emblem", "logo", "app icon", "pixel character"],
-                "Designs & Media/Merch & Mockups"),
-        (0.95, ["mp3", "soundtrack", "mp3.pm"], "Music"),
-    ]
+def local_classify(items, categories, cfg, index=None):
+    """Offline fallback: learned topic profiles first, safe extension rules second."""
+    try:
+        import learning
+    except ImportError:
+        learning = None
+
     decisions = {}
     for i, (path, content) in enumerate(items):
         ext = path.suffix.lower()
-        blob = (path.name + " " + content).lower()
-        dest, conf, reason = "Needs Review", 0.40, "No confident local keyword match"
-        for threshold, kws, target in rules:
-            if target not in categories and target != "Installers":
-                continue
-            if any(k in blob for k in kws) or (target == "Installers" and ext in INSTALLER_EXTS):
-                dest, conf = target, threshold
-                reason = "Local keyword rule"
-                break
+        if learning and index and index.get("profiles"):
+            dest, conf, reason = learning.score_file(path, content, index, categories)
+        elif ext in INSTALLER_EXTS:
+            dest, conf, reason = "Installers", 0.95, "Installer extension"
+        elif ext in AUDIO_EXTS and "Music" in categories:
+            dest, conf, reason = "Music", 0.95, "Audio extension"
+        elif ext in VIDEO_EXTS and "Designs & Media/Video" in categories:
+            dest, conf, reason = "Designs & Media/Video", 0.90, "Video extension"
         else:
-            if ext in IMAGE_EXTS and "Designs & Media/Logos & Icons" in categories:
-                dest, conf, reason = "Designs & Media/Logos & Icons", 0.70, "Image (unclear subject)"
-            elif ext in VIDEO_EXTS and "Designs & Media/Video" in categories:
-                dest, conf, reason = "Designs & Media/Video", 0.90, "Video file"
-            elif ext in AUDIO_EXTS and "Music" in categories:
-                dest, conf, reason = "Music", 0.90, "Audio file"
-            elif ext in INSTALLER_EXTS:
-                dest, conf, reason = "Installers", 0.95, "Installer file"
+            dest, conf, reason = "Needs Review", 0.40, "No learned profile available"
+
+        # Hard extension guardrails
+        if ext in INSTALLER_EXTS:
+            dest, conf, reason = "Installers", 0.99, "Installer extension"
+        elif ext in AUDIO_EXTS and "Music" in categories and dest != "Music":
+            dest, conf, reason = "Music", 0.95, "Audio extension"
+
+        name = path.name
+        if learning and learning.is_messy_name(path.name):
+            name = learning.suggest_name(path, content, dest)
         decisions[i] = {
-            "id": i, "destination": dest, "name": path.name,
+            "id": i, "destination": dest, "name": name,
             "confidence": conf, "reason": reason,
         }
     return decisions
@@ -444,10 +441,13 @@ def main():
             return
         items = [(p, extract_content(p, cfg)) for p in candidates]
         categories = category_tree()
-        decisions = ask_opencode(items, categories, cfg)
-        engine = cfg["model"] if decisions else "local-fallback"
+        import learning
+        index = learning.load_index(cfg, force="--relearn" in sys.argv)
+        context = learning.prompt_context(index, categories)
+        decisions = ask_opencode(items, categories, cfg, context)
+        engine = cfg["model"] if decisions else "learned-fallback"
         if not decisions:
-            decisions = local_classify(items, categories, cfg)
+            decisions = local_classify(items, categories, cfg, index)
 
         summary = {}
         review = []
