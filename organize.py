@@ -8,6 +8,7 @@ safely, logs every decision, and sends a macOS notification.
 
 import csv
 import fcntl
+import fnmatch
 import json
 import os
 import re
@@ -46,10 +47,13 @@ DEFAULTS = {
 
 RESERVED_DIRS = {"Needs Review", "Installers"}
 TEMP_EXTS = {".crdownload", ".part", ".download", ".download.inprogress", ".tmp"}
-INBOX_RE = re.compile(
-    r"^(Safari|Google Chrome|Canva|WhatsApp|WhatsApp 2|Notion|AirDrop|drive-download-|Untitled)",
-    re.IGNORECASE,
-)
+DEFAULT_INBOX_FOLDERS = []
+
+
+def is_inbox(name, cfg=None):
+    """Whether a top-level folder is a download-source inbox rather than a category."""
+    patterns = (cfg or {}).get("inbox_folders", DEFAULT_INBOX_FOLDERS)
+    return any(fnmatch.fnmatchcase(name.lower(), p.lower()) for p in patterns)
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".tiff", ".bmp"}
 VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".webm", ".avi"}
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".aac"}
@@ -122,7 +126,7 @@ def category_tree():
     for p in entries:
         if not p.is_dir() or p.name.startswith("."):
             continue
-        if p.name in RESERVED_DIRS or INBOX_RE.match(p.name):
+        if p.name in RESERVED_DIRS or is_inbox(p.name, load_config()):
             continue
         cats.append(p.name)
         try:
@@ -162,7 +166,7 @@ def collect_candidates(cfg):
     for p in top:
         if p.is_file():
             consider(p)
-        elif p.is_dir() and not p.name.startswith(".") and INBOX_RE.match(p.name):
+        elif p.is_dir() and not p.name.startswith(".") and is_inbox(p.name, cfg):
             inbox_dirs.append(p)
 
     for d in inbox_dirs:
@@ -246,7 +250,7 @@ def ask_opencode(items, categories, cfg, context=None):
             f'"content": {json.dumps(content[:2200])}}}'
         )
     prompt = (
-        "You classify downloaded files into folders for a student. "
+        "You classify downloaded files into folders for a user. "
         "Return ONLY a JSON array, no prose, no markdown fences.\n\n"
         "Allowed destinations (exact strings):\n"
         + "\n".join(f"- {c}" for c in categories)
@@ -324,18 +328,24 @@ def local_classify(items, categories, cfg, index=None):
             dest, conf, reason = learning.score_file(path, content, index, categories)
         elif ext in INSTALLER_EXTS:
             dest, conf, reason = "Installers", 0.95, "Installer extension"
-        elif ext in AUDIO_EXTS and "Music" in categories:
-            dest, conf, reason = "Music", 0.95, "Audio extension"
-        elif ext in VIDEO_EXTS and "Designs & Media/Video" in categories:
-            dest, conf, reason = "Designs & Media/Video", 0.90, "Video extension"
+        elif ext in AUDIO_EXTS:
+            audio_cat = next((c for c in categories if any(k in c.lower() for k in ("music", "audio", "sound"))), None)
+            if audio_cat:
+                dest, conf, reason = audio_cat, 0.95, "Audio extension"
+        elif ext in VIDEO_EXTS:
+            video_cat = next((c for c in categories if any(k in c.lower() for k in ("video", "media", "film"))), None)
+            if video_cat:
+                dest, conf, reason = video_cat, 0.90, "Video extension"
         else:
             dest, conf, reason = "Needs Review", 0.40, "No learned profile available"
 
         # Hard extension guardrails
         if ext in INSTALLER_EXTS:
             dest, conf, reason = "Installers", 0.99, "Installer extension"
-        elif ext in AUDIO_EXTS and "Music" in categories and dest != "Music":
-            dest, conf, reason = "Music", 0.95, "Audio extension"
+        elif ext in AUDIO_EXTS and dest == "Needs Review":
+            audio_cat = next((c for c in categories if any(k in c.lower() for k in ("music", "audio", "sound"))), None)
+            if audio_cat:
+                dest, conf, reason = audio_cat, 0.95, "Audio extension"
 
         name = path.name
         if learning and learning.is_messy_name(path.name):
@@ -410,7 +420,7 @@ def apply_decision(path, decision, categories, cfg, engine=None):
     # Clean up vacated inbox folder
     try:
         if path.parent != DL and path.parent.is_dir() and not any(path.parent.iterdir()):
-            if INBOX_RE.match(path.parent.name):
+            if is_inbox(path.parent.name, cfg):
                 path.parent.rmdir()
     except OSError:
         pass

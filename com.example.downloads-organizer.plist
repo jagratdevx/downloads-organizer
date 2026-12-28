@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.jagratagrawal.downloads-organizer</string>
+    <string>com.example.downloads-organizer</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/jagratagrawal/Applications/DownloadsOrganizer.app/Contents/MacOS/DownloadsOrganizer</string>
+        <string>/Users/YOUR_USERNAME/Applications/DownloadsOrganizer.app/Contents/MacOS/DownloadsOrganizer</string>
     </array>
     <key>StartInterval</key>
     <integer>900</integer>
@@ -17,11 +17,11 @@
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
-        <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/Users/jagratagrawal/.opencode/bin</string>
+        <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/Users/YOUR_USERNAME/.opencode/bin</string>
     </dict>
     <key>StandardOutPath</key>
-    <string>/Users/jagratagrawal/.downloads-organizer/organizer.log</string>
+    <string>/Users/YOUR_USERNAME/.downloads-organizer/organizer.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/jagratagrawal/.downloads-organizer/organizer.log</string>
+    <string>/Users/YOUR_USERNAME/.downloads-organizer/organizer.log</string>
 </dict>
 </plist>

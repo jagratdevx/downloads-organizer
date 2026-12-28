@@ -31,15 +31,12 @@ STOPWORDS = {
     "about", "which", "when", "what", "where", "who", "how", "why", "out", "our", "its",
     "they", "them", "then", "than", "also", "been", "being", "each", "more", "most",
     "some", "such", "only", "own", "same", "very", "just", "over", "under", "after",
-    "before", "between", "through", "during", "page", "pages", "file", "files", "pdf",
-    "docx", "doc", "png", "jpg", "jpeg", "pptx", "zip", "mp3", "class", "classes",
-    "school", "public", "sector", "student", "students", "name", "date", "chapter",
-    "unit", "workbook", "answer", "answers", "sheet", "practice", "notes", "report",
-    "monthly", "activity", "overview", "purpose", "source", "subject", "draft",
-    "refined", "preview", "copy", "final", "untitled", "image", "photo", "screen",
-    "print", "show", "document", "content", "using", "used", "use", "one", "two",
-    "make", "made", "new", "first", "part", "given", "following", "there", "here",
-    "https", "http", "www", "com", "org", "html", "nbsp", "amp", "gt", "lt",
+    "before", "between", "through", "during", "page", "pages", "file", "files",
+    "pdf", "docx", "doc", "png", "jpg", "jpeg", "pptx", "zip", "mp3", "name",
+    "date", "copy", "final", "untitled", "image", "photo", "screen", "document",
+    "content", "using", "used", "use", "one", "two", "make", "made", "new",
+    "first", "part", "given", "following", "there", "here", "overview", "purpose",
+    "source", "https", "http", "www", "com", "org", "html", "nbsp", "amp", "gt", "lt",
     "pixelwidth", "pixelheight", "kmditemdurationseconds", "kmditemtitle",
     "kmditemauthors", "kmditemcontenttype", "null", "ocr", "sips", "mdls",
 }
@@ -54,7 +51,7 @@ def category_label(rel_dir):
     return str(rel_dir).replace("/", " / ")
 
 
-def collect_sorted_files():
+def collect_sorted_files(cfg=None):
     """Return (relative_category, path) for every already-sorted file."""
     out = []
     try:
@@ -64,7 +61,7 @@ def collect_sorted_files():
     for top in entries:
         if not top.is_dir() or top.name.startswith("."):
             continue
-        if top.name in organize.RESERVED_DIRS or organize.INBOX_RE.match(top.name):
+        if top.name in organize.RESERVED_DIRS or organize.is_inbox(top.name, cfg):
             continue
         for root, dirs, fs in __import__("os").walk(top):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
@@ -94,7 +91,7 @@ def build_index(cfg=None, max_per_leaf=8, snippet_chars=500, verbose=False):
     total_files = 0
     extracted = 0
 
-    for cat, path in collect_sorted_files():
+    for cat, path in collect_sorted_files(cfg):
         total_files += 1
         try:
             st = path.stat()
@@ -173,7 +170,7 @@ def load_index(cfg=None, force=False):
         if idx.get("version") != INDEX_VERSION:
             return build_index(cfg)
         # Refresh if any new files appeared or a cached file vanished
-        current = collect_sorted_files()
+        current = collect_sorted_files(cfg)
         if len(current) != idx.get("total_files"):
             return build_index(cfg)
         return idx
@@ -223,16 +220,16 @@ def prompt_context(index, categories, examples_per_cat=3, max_chars=7000):
 
 MESSY_PATTERNS = [
     re.compile(r"^\(\d+\)\s*[-_]?\s*"),          # (968)-...
-    re.compile(r"^\d{5,}[_-]?\d*"),              # WhatsApp numeric prefixes
+    re.compile(r"^\d{5,}[_-]?\d*"),              # numeric messenger prefixes
     re.compile(r"\b[0-9a-f]{12,}\b", re.I),      # hash tokens
     re.compile(r"\b\d{6,}\b"),                   # long opaque numbers
     re.compile(r"\.pdf\s+\d+$", re.I),           # "file.pdf 2"
 ]
 GENERIC_STEMS = {
     "untitled", "document", "image", "photo", "screenshot", "pasted",
-    "sample", "new", "copy", "download", "file", "img", "dsc", "whatsapp image",
+    "sample", "new", "copy", "download", "file", "img", "dsc",
 }
-ACRONYMS = {w: w.upper() for w in ["jee", "ai", "dav", "cbse", "rc1", "ppt", "pdf", "mp3", "id", "xi", "xii"]}
+ACRONYMS = {w: w.upper() for w in ["ai", "ml", "pdf", "mp3", "id", "url", "usb", "api", "ui"]}
 
 
 def is_messy_name(name):
@@ -279,7 +276,7 @@ def suggest_name(path, content, category=None):
         candidate = re.sub(r"\s+", " ", candidate).strip(" :.-_|")
         title = candidate[:70].strip()
 
-    generic = {"video", "audio", "image", "document", "untitled", "designs", "media", "academics"}
+    generic = {"video", "audio", "image", "document", "untitled"}
     if not title or all(w.lower() in generic for w in title.split()):
         if path.suffix.lower() in {".mov", ".mp4", ".m4v"} and stem.isdigit():
             return f"Video {stem}{ext}"
@@ -295,8 +292,10 @@ def score_file(path, content, index, categories):
     ext = path.suffix.lower()
     if ext in organize.INSTALLER_EXTS:
         return "Installers", 0.99, "Installer extension"
-    if ext in organize.AUDIO_EXTS and "Music" in categories:
-        return "Music", 0.95, "Audio extension"
+    if ext in organize.AUDIO_EXTS:
+        audio_cat = next((c for c in categories if any(k in c.lower() for k in ("music", "audio", "sound"))), None)
+        if audio_cat:
+            return audio_cat, 0.95, "Audio extension"
 
     name_toks = Counter(tokenize(name))
     body_toks = Counter(tokenize(content[:1800]))

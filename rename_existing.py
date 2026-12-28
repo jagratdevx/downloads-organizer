@@ -30,7 +30,7 @@ def ai_names(items, cfg, context):
     prompt = (
         "Return ONLY a JSON array, no prose, no markdown fences.\n"
         "Suggest clean, descriptive filenames for these already-sorted files. "
-        "Keep the original extension, use Title Case with proper acronyms (JEE, AI, DAV, CBSE), "
+        "Keep the original extension, use Title Case with standard acronyms (PDF, MP3, ID, AI), "
         "use ' - ' to separate a topic from a qualifier, max 90 chars, never invent facts.\n\n"
         + (context[:2500] + "\n\n" if context else "")
         + "Files:\n" + "\n".join(entries)
